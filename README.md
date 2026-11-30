@@ -5,7 +5,7 @@ Custom component для [Home Assistant](https://www.home-assistant.io/), яки
 той самий HTTP API (`GET /api`), на якому відкривається веб-панель плати.
 MQTT-брокер не потрібен.
 
-Версія **0.2.0**:
+Версія **0.3.1**:
 
 - **сама знаходить станцію** в мережі (DHCP, а на платах, що оголошують службу,
   ще й mDNS `_strumok._tcp`) і сама оновлює її IP, якщо роутер видав нову адресу;
@@ -14,6 +14,10 @@ MQTT-брокер не потрібен.
 - **керування зарядкою** (увімкнути/призупинити, струм, перевизначити фазу) —
   якщо задано ключ API і прошивка станції вміє локальні команди;
 - **інтервал опитування** 5–300 с (типово 15), змінюється без перезапуску;
+- **стійкість до коротких пропусків**: один-два невдалі опитування поспіль не
+  роблять сутності «Недоступно» — лишаються останні значення, а причина йде
+  попередженням у журнал Home Assistant; «Недоступно» — лише з третього
+  пропуску поспіль;
 - **повторна автентифікація**, коли станція перестала приймати ключ;
 - **діагностика** для підтримки (секрети вирізано);
 - інтерфейс **українською та англійською**.
@@ -88,7 +92,7 @@ Home Assistant у Docker без `network_mode: host` не бачить DHCP-па
 | `car_connected` | binary_sensor | `evse.units[0].car` | на одноблочних платах часто недоступний |
 | `grid_present` | binary_sensor, `power` | `live.grid_state`, інакше `live.m.grid_present` + напруги | мережа є, коли стан не `absent`; на старішій прошивці — реле замкнене АБО хоч одна фаза (L1–L3, а де їх немає — `grid_voltage_v`) понад 50 В. Реле Deye розмикається й при живій мережі, тому сирий прапорець не годиться |
 | `grid_state` | sensor (enum) | `live.grid_state.state` | `absent` — напруги немає, `unstable` — напруга є, але поза 207–253 В, зникла фаза або інвертор від'єднався від мережі, `normal` — у нормі. Лише з прошивкою, що віддає цей блок |
-| `grid_state_reason` | sensor (enum) | `live.grid_state.reason` | `none`, `voltage_low`, `voltage_high`, `phase_missing`, `reconnecting` (мережа щойно повернулась, інвертор її перевіряє), `inverter_off` (інвертор від'єднався, захищаючись) |
+| `grid_state_reason` | sensor (enum) | `live.grid_state.reason` | `none`, `voltage_low`, `voltage_high`, `phase_missing`, `reconnecting` (мережа щойно повернулась, інвертор її перевіряє), `inverter_off` (інвертор від'єднався). З 29.11.2026 `reconnecting` і `inverter_off` не надходять: розімкнене реле при напрузі в межах — `normal` |
 | `wifi_online`, `inverter_bus_connected` | binary_sensor, diagnostic | `wifi.on`, `bus.connected` | |
 | `wifi_rssi` | sensor, dBm, diagnostic | `wifi.rssi` | вимкнений за замовчуванням |
 | `uptime`, `firmware_version` | sensor, diagnostic | `up`, `fw` | |

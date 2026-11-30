@@ -1,9 +1,11 @@
 """DataUpdateCoordinator: опитує локальний `/api` плати й виконує команди.
 
 Один `GET /api` на цикл віддає весь стан плати (`fillStatus`); розбір полів —
-чисті функції `parser.py`. Помилка мережі одного циклу → `UpdateFailed`
-(сутності `unavailable` до наступного вдалого опиту). 401 → `ConfigEntryAuthFailed`:
-HA сам запускає reauth, де користувач вводить ключ API.
+чисті функції `parser.py`. Помилка мережі: перші `MAX_MISSED_POLLS` поспіль
+переживаємо з останніми значеннями (у журнал HA — попередження з причиною),
+далі → `UpdateFailed` (сутності `unavailable` до наступного вдалого опиту).
+401 → `ConfigEntryAuthFailed`: HA сам запускає reauth, де користувач вводить
+ключ API.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from .api import (
     StrumokCommandError,
     StrumokConnectionError,
 )
-from .const import DEFAULT_PORT, DEFAULT_SCAN_INTERVAL_S, DOMAIN
+from .const import DEFAULT_PORT, DEFAULT_SCAN_INTERVAL_S, DOMAIN, MAX_MISSED_POLLS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -59,6 +61,11 @@ class StrumokDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             port=entry.data.get(CONF_PORT, DEFAULT_PORT),
         )
         self._last_fw: str | None = None
+        # Пропущені опитування (0.3.1): поспіль — для рішення «ще тримаємо чи вже
+        # unavailable»; усього й остання причина — для діагностики підтримки.
+        self.missed_polls = 0
+        self.missed_total = 0
+        self.last_miss_error: str | None = None
 
     @property
     def host(self) -> str:
@@ -90,11 +97,27 @@ class StrumokDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 translation_domain=DOMAIN, translation_key="auth_failed"
             ) from err
         except StrumokConnectionError as err:
+            self.missed_polls += 1
+            self.missed_total += 1
+            self.last_miss_error = str(err)
+            # Є що показувати й пропуск ще в межах — лишаємо останні значення.
+            if self.data is not None and self.missed_polls <= MAX_MISSED_POLLS:
+                _LOGGER.warning(
+                    "%s: опитування не вдалось (%s), пропуск %d з %d — показую останні значення",
+                    self.client.host,
+                    err,
+                    self.missed_polls,
+                    MAX_MISSED_POLLS,
+                )
+                return self.data
             raise UpdateFailed(
                 translation_domain=DOMAIN,
                 translation_key="update_failed",
                 translation_placeholders={"host": self.client.host, "error": str(err)},
             ) from err
+        if self.missed_polls and self.missed_polls <= MAX_MISSED_POLLS:
+            _LOGGER.info("%s: зв'язок є знову після %d пропусків", self.client.host, self.missed_polls)
+        self.missed_polls = 0
         self._sync_firmware_version(data)
         return data
 

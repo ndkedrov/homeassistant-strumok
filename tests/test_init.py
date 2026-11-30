@@ -1,4 +1,4 @@
-"""Завантаження запису, координатор (401 → reauth, мережа → UpdateFailed), сутності, діагностика."""
+"""Завантаження запису, координатор (401 → reauth, пропуски мережі → останні значення, далі UpdateFailed), сутності, діагностика."""
 
 from __future__ import annotations
 
@@ -91,30 +91,74 @@ async def test_setup_unreachable_retries(hass: HomeAssistant, aioclient_mock: Ai
     assert entry.state is ConfigEntryState.SETUP_RETRY
 
 
+def _fail_next(aioclient_mock: AiohttpClientMocker, failure: dict) -> None:
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(API_URL, **failure)
+
+
+async def _tick(hass: HomeAssistant, n: int) -> None:
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=16 * n))
+    await hass.async_block_till_done()
+
+
 @pytest.mark.parametrize(
     "failure", [{"exc": aiohttp.ClientError()}, {"exc": TimeoutError()}, {"status": 500}, {"text": "oops"}]
 )
-async def test_update_failure_marks_unavailable_then_recovers(
-    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, api_full, failure
+async def test_short_misses_keep_values_then_unavailable_then_recover(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, api_full, failure, caplog
 ) -> None:
+    """0.3.1: MAX_MISSED_POLLS пропусків поспіль — останні значення; наступний — unavailable."""
     aioclient_mock.get(API_URL, json=api_full)
     entry = make_entry()
     await _setup(hass, entry)
     power = _entity_id(hass, "sensor", "charging_power")
+    coordinator = entry.runtime_data
 
-    aioclient_mock.clear_requests()
-    aioclient_mock.get(API_URL, **failure)
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=16))
-    await hass.async_block_till_done()
-    assert entry.runtime_data.last_update_success is False
+    _fail_next(aioclient_mock, failure)
+    for n in (1, 2):  # MAX_MISSED_POLLS = 2
+        await _tick(hass, n)
+        assert coordinator.last_update_success is True, n
+        assert hass.states.get(power).state == "3680", n
+        assert coordinator.missed_polls == n
+    assert "пропуск 1 з 2" in caplog.text and "пропуск 2 з 2" in caplog.text
+
+    await _tick(hass, 3)
+    assert coordinator.last_update_success is False
     assert hass.states.get(power).state == STATE_UNAVAILABLE
     assert entry.state is ConfigEntryState.LOADED  # мережа — не привід вивантажувати
 
     aioclient_mock.clear_requests()
     aioclient_mock.get(API_URL, json=api_full)
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=32))
-    await hass.async_block_till_done()
+    await _tick(hass, 4)
     assert hass.states.get(power).state == "3680"
+    assert coordinator.missed_polls == 0
+    assert coordinator.missed_total == 3
+
+
+async def test_success_resets_the_miss_count(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, api_full
+) -> None:
+    """Пропуски рахуються ПОСПІЛЬ: вдалий опит між ними обнуляє лічильник."""
+    aioclient_mock.get(API_URL, json=api_full)
+    entry = make_entry()
+    await _setup(hass, entry)
+    power = _entity_id(hass, "sensor", "charging_power")
+    coordinator = entry.runtime_data
+
+    _fail_next(aioclient_mock, {"exc": TimeoutError()})
+    await _tick(hass, 1)
+    await _tick(hass, 2)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(API_URL, json=api_full)
+    await _tick(hass, 3)
+    _fail_next(aioclient_mock, {"exc": TimeoutError()})
+    await _tick(hass, 4)
+    await _tick(hass, 5)
+    assert coordinator.last_update_success is True
+    assert hass.states.get(power).state == "3680"
+    assert coordinator.missed_polls == 2
+    assert coordinator.missed_total == 4
+    assert "тайм-аут" in (coordinator.last_miss_error or "")
 
 
 async def test_update_401_starts_reauth(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, api_full) -> None:

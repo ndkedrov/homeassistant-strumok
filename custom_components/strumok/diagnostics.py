@@ -52,6 +52,9 @@ async def async_get_config_entry_diagnostics(
             "has_api_key": coordinator.has_api_key,
             "supports_local_control": parser.supports_local_control(data),
             "control_available": coordinator.control_available,
+            "missed_polls": coordinator.missed_polls,
+            "missed_total": coordinator.missed_total,
+            "last_miss_error": coordinator.last_miss_error,
         },
         "api": async_redact_data(data, TO_REDACT),
     }
