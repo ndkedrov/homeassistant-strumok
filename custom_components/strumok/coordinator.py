@@ -4,6 +4,9 @@
 чисті функції `parser.py`. Помилка мережі: перші `MAX_MISSED_POLLS` поспіль
 переживаємо з останніми значеннями (у журнал HA — попередження з причиною),
 далі → `UpdateFailed` (сутності `unavailable` до наступного вдалого опиту).
+Так само показник інвертора, якого бракує у вдалій відповіді (логер пропустив
+вікно регістрів), тримається з попередніх даних до `MAX_MISSED_POLLS` поспіль
+(`parser.hold_live`).
 401 → `ConfigEntryAuthFailed`: HA сам запускає reauth, де користувач вводить
 ключ API.
 """
@@ -66,6 +69,10 @@ class StrumokDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.missed_polls = 0
         self.missed_total = 0
         self.last_miss_error: str | None = None
+        # Показники інвертора, яких бракувало в окремій відповіді (0.3.2):
+        # поспіль по ключу — для рішення, усього дотримано — для діагностики.
+        self._live_misses: dict[str, int] = {}
+        self.held_total = 0
 
     @property
     def host(self) -> str:
@@ -118,6 +125,13 @@ class StrumokDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self.missed_polls and self.missed_polls <= MAX_MISSED_POLLS:
             _LOGGER.info("%s: зв'язок є знову після %d пропусків", self.client.host, self.missed_polls)
         self.missed_polls = 0
+        # Ключі інвертора, яких бракує в ЦІЙ відповіді (логер раз на кілька
+        # хвилин пропускає вікно регістрів) — з попередніх даних, до тих самих
+        # MAX_MISSED_POLLS поспіль (0.3.2).
+        held = parser.hold_live(data, self.data, self._live_misses, MAX_MISSED_POLLS)
+        if held:
+            self.held_total += held
+            _LOGGER.debug("%s: у відповіді бракувало %d показників інвертора — дотримано попередні", self.client.host, held)
         self._sync_firmware_version(data)
         return data
 

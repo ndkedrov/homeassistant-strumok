@@ -325,3 +325,65 @@ class TestGridState:
 
         assert opts("kGridStateOptions") == parser.GRID_STATES
         assert opts("kGridReasonOptions") == parser.GRID_STATE_REASONS
+
+
+class TestHoldLive:
+    """0.3.2: показник, якого бракує в ОДНІЙ відповіді (логер пропустив вікно), — з попередніх даних."""
+
+    @staticmethod
+    def _full() -> dict:
+        return {
+            "live": {
+                "m": {"batt_soc_pct": 86, "grid_voltage_v": 0, "load_power_w": 410, "batt_voltage_v": 52.1},
+                "grid_state": {"state": "absent", "reason": "none"},
+            }
+        }
+
+    @staticmethod
+    def _partial() -> dict:
+        # Реальна пачка коробки клієнта 30.11.2026 14:11:54: вікно з напругою
+        # мережі, навантаженням і напругою банку не відповіло.
+        return {"live": {"m": {"batt_soc_pct": 86}}}
+
+    def test_missing_keys_are_held_up_to_limit_then_dropped(self):
+        misses: dict[str, int] = {}
+        prev = self._full()
+        for n in (1, 2):
+            new = self._partial()
+            assert parser.hold_live(new, prev, misses, 2) == 4, n
+            assert new["live"]["m"]["grid_voltage_v"] == 0
+            assert new["live"]["m"]["load_power_w"] == 410
+            assert parser.grid_state(new) == "absent"
+            assert parser.grid_present(new) is False
+            assert misses["grid_state"] == n
+            prev = new
+        new = self._partial()
+        assert parser.hold_live(new, prev, misses, 2) == 0
+        assert "load_power_w" not in new["live"]["m"]
+        assert parser.grid_state(new) is None
+        assert parser.grid_present(new) is None
+
+    def test_fresh_value_wins_and_resets_the_count(self):
+        misses: dict[str, int] = {}
+        held = self._partial()
+        parser.hold_live(held, self._full(), misses, 2)
+        assert misses
+        fresh = self._full()
+        fresh["live"]["m"]["load_power_w"] = 999
+        assert parser.hold_live(fresh, held, misses, 2) == 0
+        assert fresh["live"]["m"]["load_power_w"] == 999
+        assert misses == {}
+
+    def test_whole_live_block_missing_is_held_too(self):
+        misses: dict[str, int] = {}
+        new = {"dev": "x"}
+        assert parser.hold_live(new, self._full(), misses, 2) == 5
+        assert parser.grid_state(new) == "absent"
+
+    def test_nothing_before_means_nothing_to_hold(self):
+        misses = {"m.x": 1}
+        new = self._partial()
+        assert parser.hold_live(new, None, misses, 2) == 0
+        assert new == self._partial()
+        assert misses == {}
+        assert parser.hold_live(new, {"dev": "x"}, misses, 2) == 0

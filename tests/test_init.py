@@ -247,3 +247,41 @@ async def test_diagnostics_redacts_secrets(
     assert diag["api"]["dev"] == DEV
     assert diag["coordinator"]["control_available"] is True
     assert diag["coordinator"]["update_interval_s"] == 15
+
+
+async def test_value_missing_in_one_answer_is_held(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, api_full
+) -> None:
+    """0.3.2: логер раз на ~5 хв пропускає вікно регістрів — «Мережа» не блимає «Недоступно»."""
+    full = clone(api_full)
+    full["live"]["m"].update({"grid_voltage_v": 231.0, "load_power_w": 920})
+    full["live"]["grid_state"] = {"state": "normal", "reason": "none"}
+    partial = clone(api_full)
+    for key in ("grid_power_w", "load_power_w"):
+        del partial["live"]["m"][key]
+
+    aioclient_mock.get(API_URL, json=full)
+    entry = make_entry()
+    await _setup(hass, entry)
+    grid = _entity_id(hass, "binary_sensor", "grid_present")
+    load = _entity_id(hass, "sensor", "load_power")
+    coordinator = entry.runtime_data
+    assert hass.states.get(grid).state == "on"
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(API_URL, json=partial)
+    for n in (1, 2):  # MAX_MISSED_POLLS = 2
+        await _tick(hass, n)
+        assert hass.states.get(grid).state == "on", n
+        assert hass.states.get(load).state == "920", n
+    assert coordinator.held_total == 8  # grid_voltage_v, grid_power_w, load_power_w, grid_state × 2
+
+    await _tick(hass, 3)
+    assert hass.states.get(grid).state == STATE_UNAVAILABLE
+    assert hass.states.get(load).state in ("unknown", STATE_UNAVAILABLE)
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(API_URL, json=full)
+    await _tick(hass, 4)
+    assert hass.states.get(grid).state == "on"
+    assert hass.states.get(load).state == "920"

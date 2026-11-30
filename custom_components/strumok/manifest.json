@@ -12,6 +12,6 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/ndkedrov/homeassistant-strumok/issues",
   "requirements": [],
-  "version": "0.3.1",
+  "version": "0.3.2",
   "zeroconf": ["_strumok._tcp.local."]
 }

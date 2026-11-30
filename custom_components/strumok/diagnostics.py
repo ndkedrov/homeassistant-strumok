@@ -55,6 +55,7 @@ async def async_get_config_entry_diagnostics(
             "missed_polls": coordinator.missed_polls,
             "missed_total": coordinator.missed_total,
             "last_miss_error": coordinator.last_miss_error,
+            "live_held_total": coordinator.held_total,
         },
         "api": async_redact_data(data, TO_REDACT),
     }

@@ -309,6 +309,63 @@ def has_grid_state(data: dict) -> bool:
     return grid_state(data) is not None
 
 
+def hold_live(new: dict, prev: dict | None, misses: dict[str, int], limit: int) -> int:
+    """Дотримати показники інвертора, яких бракує в ОДНІЙ відповіді плати (0.3.2).
+
+    Плата віддає в `live.m` лише ті ключі, вікно регістрів яких прочитано в
+    останній пачці, а `live.grid_state` — лише коли відома напруга. Через
+    логер (EyBond, Solarman) одне вікно раз на кілька хвилин не відповідає:
+    логер зайнятий своєю хмарою. Тоді в одній відповіді немає напруги мережі,
+    навантаження й напруги банку, і без цієї функції їхні сутності на ~15 с
+    ставали `unavailable` (клієнт, 30.11.2026: «Мережа» блимала раз на ~5 хв).
+    MQTT-міст плати в тій самій ситуації просто не публікує топік, і HA тримає
+    попередній стан — тепер інтеграція поводиться так само.
+
+    Відсутній ключ, який був у попередніх даних, береться звідти, поки бракує
+    не більше ``limit`` відповідей поспіль; далі він зникає (сутність —
+    unknown/unavailable, як і раніше). ``misses`` — лічильники поспіль,
+    ключі `m.<назва>` і `grid_state`; змінюються на місці. ``new`` теж
+    змінюється на місці. Повертає, скільки ключів дотримано в цій відповіді.
+    """
+    prev_live = get_path(prev, "live")
+    if not isinstance(prev_live, dict):
+        misses.clear()
+        return 0
+    live = new.get("live")
+    if not isinstance(live, dict):
+        live = {}
+    m = live.get("m")
+    if not isinstance(m, dict):
+        m = {}
+    prev_m = prev_live.get("m") if isinstance(prev_live.get("m"), dict) else {}
+
+    # Лічильник живе рівно доти, доки ключ є в попередніх даних і бракує в новій
+    # відповіді: прийшов знову — скинуто; випав зовсім — забуто.
+    counts: dict[str, int] = {}
+    held = 0
+    for key, value in prev_m.items():
+        if key in m:
+            continue
+        tag = f"m.{key}"
+        counts[tag] = misses.get(tag, 0) + 1
+        if counts[tag] <= limit:
+            m[key] = value
+            held += 1
+    if not isinstance(live.get("grid_state"), dict) and isinstance(prev_live.get("grid_state"), dict):
+        counts["grid_state"] = misses.get("grid_state", 0) + 1
+        if counts["grid_state"] <= limit:
+            live["grid_state"] = dict(prev_live["grid_state"])
+            held += 1
+    misses.clear()
+    misses.update(counts)
+
+    if held:
+        if m:
+            live["m"] = m
+        new["live"] = live
+    return held
+
+
 def wifi_online(data: dict) -> bool | None:
     raw = get_path(data, "wifi", "on")
     if raw is None:
