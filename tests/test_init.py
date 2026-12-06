@@ -285,3 +285,37 @@ async def test_value_missing_in_one_answer_is_held(
     await _tick(hass, 4)
     assert hass.states.get(grid).state == "on"
     assert hass.states.get(load).state == "920"
+
+
+async def test_grid_voltage_sensor_appears_with_the_field(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, api_full
+) -> None:
+    """0.3.3 (STR-1226): «Напруга мережі» є, щойно плата віддала `grid_voltage_v`; 0 В — значення."""
+    aioclient_mock.get(API_URL, json=api_full)
+    entry = make_entry()
+    await _setup(hass, entry)
+    assert _entity_id(hass, "sensor", "grid_voltage") is None
+    assert _entity_id(hass, "sensor", "grid_voltage_l1") is None
+
+    with_volt = clone(api_full)
+    with_volt["live"]["m"].update({"grid_voltage_v": 224.5, "grid_frequency_hz": 50.01})
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(API_URL, json=with_volt)
+    await _tick(hass, 1)
+
+    volt = hass.states.get(_entity_id(hass, "sensor", "grid_voltage"))
+    assert volt.state == "224.5"
+    assert volt.attributes["unit_of_measurement"] == "V"
+    assert volt.attributes["device_class"] == "voltage"
+    assert volt.attributes["state_class"] == "measurement"
+    assert hass.states.get(_entity_id(hass, "sensor", "grid_frequency")).state == "50.01"
+    # pv_voltage_v є в api_full від початку.
+    assert hass.states.get(_entity_id(hass, "sensor", "pv_voltage")).state == "358.2"
+    assert _entity_id(hass, "sensor", "grid_voltage_l1") is None
+
+    no_grid = clone(with_volt)
+    no_grid["live"]["m"]["grid_voltage_v"] = 0
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(API_URL, json=no_grid)
+    await _tick(hass, 2)
+    assert hass.states.get(_entity_id(hass, "sensor", "grid_voltage")).state == "0.0"

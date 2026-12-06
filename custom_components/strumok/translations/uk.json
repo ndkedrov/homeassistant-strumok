@@ -162,6 +162,36 @@
       },
       "firmware_version": {
         "name": "Версія прошивки"
+      },
+      "grid_voltage": {
+        "name": "Напруга мережі"
+      },
+      "grid_voltage_l1": {
+        "name": "Напруга мережі L1"
+      },
+      "grid_voltage_l2": {
+        "name": "Напруга мережі L2"
+      },
+      "grid_voltage_l3": {
+        "name": "Напруга мережі L3"
+      },
+      "grid_frequency": {
+        "name": "Частота мережі"
+      },
+      "output_voltage": {
+        "name": "Напруга виходу"
+      },
+      "battery_voltage": {
+        "name": "Напруга батареї"
+      },
+      "pv_voltage": {
+        "name": "Напруга сонячних панелей"
+      },
+      "inverter_temperature": {
+        "name": "Температура інвертора"
+      },
+      "inverter_load": {
+        "name": "Навантаження інвертора"
       }
     },
     "binary_sensor": {

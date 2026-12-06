@@ -387,3 +387,32 @@ class TestHoldLive:
         assert new == self._partial()
         assert misses == {}
         assert parser.hold_live(new, {"dev": "x"}, misses, 2) == 0
+
+
+class TestLiveSensors:
+    """0.3.3 (STR-1226): напруги й стан інвертора з `live.m` — як у MQTT-містку."""
+
+    def test_every_entity_key_reads_its_metric(self):
+        for entity_key, metric in parser.LIVE_SENSOR_KEYS.items():
+            data = {"live": {"m": {metric: 224.5}}}
+            assert parser.live_value_fn(entity_key)(data) == 224.5, entity_key
+            assert parser.live_exists_fn(entity_key)(data) is True, entity_key
+
+    def test_zero_voltage_is_a_value_not_missing(self):
+        # Мережі немає → інвертор віддає 0 В; сенсор має показати 0, а не зникнути.
+        data = {"live": {"m": {"grid_voltage_v": 0}}}
+        assert parser.live_value_fn("grid_voltage")(data) == 0.0
+        assert parser.live_exists_fn("grid_voltage")(data) is True
+
+    @pytest.mark.parametrize("data", [{}, {"live": {}}, {"live": {"m": {}}}, {"live": {"m": {"grid_voltage_v": "230"}}}, {"live": {"m": {"grid_voltage_v": True}}}])
+    def test_missing_or_bad_value_is_none(self, data):
+        assert parser.live_value_fn("grid_voltage")(data) is None
+        assert parser.live_exists_fn("grid_voltage")(data) is False
+
+    def test_keys_match_firmware_mqtt_bridge(self):
+        # Ті самі назви сутностей і метрик, що в ha_mqtt_disc.h (kVoltageFields,
+        # kInverterFields, фази gridSnap) — щоб HACS і MQTT не розходились.
+        assert parser.LIVE_SENSOR_KEYS["grid_voltage"] == "grid_voltage_v"
+        assert parser.LIVE_SENSOR_KEYS["battery_voltage"] == "batt_voltage_v"
+        assert parser.LIVE_SENSOR_KEYS["inverter_temperature"] == "inv_temp_c"
+        assert parser.LIVE_SENSOR_KEYS["inverter_load"] == "load_pct"

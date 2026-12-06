@@ -16,6 +16,7 @@ Home Assistant (`tests/test_parser.py`).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from .const import CMD_MAX_CURRENT_A, CMD_MIN_CURRENT_A, DEFAULT_MAX_CURRENT_A
@@ -245,6 +246,41 @@ def grid_power_w(data: dict) -> float | None:
 
 def load_power_w(data: dict) -> float | None:
     return get_path(data, "live", "m", "load_power_w")
+
+
+def _live_number(data: dict, key: str) -> float | None:
+    """`live.m.<key>` лише якщо це число (bool і рядки — ``None``)."""
+    return _float_or_none(get_path(data, "live", "m", key))
+
+
+# Напруги, частота й стан інвертора (0.3.3, STR-1226) — ті самі поля, що
+# MQTT-місток плати публікує з 12.11.2026 (`ha_mqtt_disc.h`, kVoltageFields і
+# kInverterFields; фази — gridSnap). Ключі `live.m.*` — назви метрик профілю
+# інвертора: є лише там, де мапа їх описує, тому кожен сенсор умовний.
+LIVE_SENSOR_KEYS = {
+    "grid_voltage": "grid_voltage_v",
+    "grid_voltage_l1": "grid_voltage_l1_v",
+    "grid_voltage_l2": "grid_voltage_l2_v",
+    "grid_voltage_l3": "grid_voltage_l3_v",
+    "grid_frequency": "grid_frequency_hz",
+    "output_voltage": "output_voltage_v",
+    "battery_voltage": "batt_voltage_v",
+    "pv_voltage": "pv_voltage_v",
+    "inverter_temperature": "inv_temp_c",
+    "inverter_load": "load_pct",
+}
+
+
+def live_value_fn(entity_key: str) -> Callable[[dict], float | None]:
+    """Функція значення для сенсора `entity_key` з LIVE_SENSOR_KEYS."""
+    metric = LIVE_SENSOR_KEYS[entity_key]
+    return lambda data: _live_number(data, metric)
+
+
+def live_exists_fn(entity_key: str) -> Callable[[dict], bool]:
+    """Сенсор зʼявляється, щойно плата вперше віддала це поле."""
+    metric = LIVE_SENSOR_KEYS[entity_key]
+    return lambda data: _live_number(data, metric) is not None
 
 
 # = EventDetector::GRID_PRESENT_V на сервері і hamqttd::kGridPresentV у прошивці.

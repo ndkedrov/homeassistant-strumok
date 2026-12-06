@@ -162,6 +162,36 @@
       },
       "firmware_version": {
         "name": "Firmware version"
+      },
+      "grid_voltage": {
+        "name": "Grid voltage"
+      },
+      "grid_voltage_l1": {
+        "name": "Grid voltage L1"
+      },
+      "grid_voltage_l2": {
+        "name": "Grid voltage L2"
+      },
+      "grid_voltage_l3": {
+        "name": "Grid voltage L3"
+      },
+      "grid_frequency": {
+        "name": "Grid frequency"
+      },
+      "output_voltage": {
+        "name": "Output voltage"
+      },
+      "battery_voltage": {
+        "name": "Battery voltage"
+      },
+      "pv_voltage": {
+        "name": "Solar panel voltage"
+      },
+      "inverter_temperature": {
+        "name": "Inverter temperature"
+      },
+      "inverter_load": {
+        "name": "Inverter load"
       }
     },
     "binary_sensor": {
